@@ -18,6 +18,7 @@ import { ToDoListItem } from '../view/TodoListItem';
 import { STYLE_CONFIG, Constant } from '../common/Constants';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { ReminderManager } from '../manager/ReminderManager';
 
 @Extend(Image)
 function ImageStyle() {
@@ -31,6 +32,58 @@ function ImageStyle() {
 struct ToDoList {
   @State toDoData: ToDo[] = [];
   @State achieveData: ToDo[] = [];
+  @State currentTime: number = Date.now(); // 用于触发UI刷新
+  private refreshTimer: number = -1; // 定时刷新计时器
+
+  // 显示提醒弹窗（添加防抖，避免多个弹窗同时显示）
+  private lastDialogTime: number = 0;
+  showReminderDialog(title: string, message: string) {
+    const now = Date.now();
+    // 如果距离上次弹窗不到1秒，则延迟显示
+    if (now - this.lastDialogTime < 1000) {
+      setTimeout(() => {
+        this.showReminderDialog(title, message);
+      }, 1000);
+      return;
+    }
+    this.lastDialogTime = now;
+    
+    this.getUIContext().showAlertDialog({
+      title: title,
+      message: message,
+      autoCancel: false,
+      alignment: DialogAlignment.Center,
+      primaryButton: {
+        value: '知道了',
+        action: () => {}
+      }
+    });
+  }
+
+  aboutToAppear() {
+    // 启动定时提醒检查（每10秒检查一次）
+    ReminderManager.startReminderCheck(
+      () => this.toDoData,
+      (title: string, msg: string) => {
+        this.showReminderDialog(title, msg);
+      }
+    );
+
+    // 启动UI刷新定时器（每秒刷新一次，确保过期状态实时更新）
+    this.refreshTimer = setInterval(() => {
+      this.currentTime = Date.now();
+    }, 1000);
+  }
+
+  aboutToDisappear() {
+    // 停止定时提醒检查
+    ReminderManager.stopReminderCheck();
+    // 停止UI刷新定时器
+    if (this.refreshTimer !== -1) {
+      clearInterval(this.refreshTimer);
+      this.refreshTimer = -1;
+    }
+  }
 
   /**
    * Delete a to-do/completed item.
@@ -80,13 +133,56 @@ struct ToDoList {
           .width(STYLE_CONFIG.MENU_IMAGE_SIZE)
           .aspectRatio(1)
           .onClick(() => {
-            // Adds data to the to-do list array based on the selection result of the text selection.
+            // 先选择待办名称（预定义列表）
             this.getUIContext().showTextPickerDialog({
               range: this.getUIContext().getHostContext()?.resourceManager.getStringArrayValueSync($r('app.strarray.available_things').id),
               onAccept: (value: TextPickerResult) => {
-                this.toDoData.unshift(new ToDo(this.getUIContext().getHostContext()?.resourceManager
-                  .getStringArrayValueSync($r('app.strarray.available_things').id)[Number(value.index)]));
-              },
+                const selectedName = this.getUIContext().getHostContext()?.resourceManager
+                  .getStringArrayValueSync($r('app.strarray.available_things').id)[Number(value.index)];
+                // 第一步：选择日期
+                this.getUIContext().showDatePickerDialog({
+                  start: new Date(),
+                  end: new Date('2100-12-31'),
+                  selected: new Date(),
+                  onAccept: (date: DatePickerResult) => {
+                    // 第二步：选择时间（精确到时分）
+                    this.getUIContext().showTimePickerDialog({
+                      selected: new Date(),
+                      onAccept: (time: TimePickerResult) => {
+                        // 组合日期和时间
+                        let deadline = new Date(date.year, date.month, date.day, time.hour, time.minute, 0).getTime();
+                        if (deadline <= Date.now()) {
+                          deadline = Date.now() + 60 * 60 * 1000; // 至少1小时后
+                        }
+                        const newTodo = new ToDo(selectedName, deadline);
+                        this.toDoData.unshift(newTodo);
+                        // 添加到期提醒（包括到期前2小时提醒）
+                        ReminderManager.addReminders(newTodo);
+                        this.getUIContext().getPromptAction().showToast({ message: '添加成功，已设置提醒' });
+                      },
+                      onCancel: () => {
+                        // 用户取消时间选择，使用默认时间 23:59
+                        let deadline = new Date(date.year, date.month, date.day, 23, 59, 0).getTime();
+                        if (deadline <= Date.now()) {
+                          deadline = Date.now() + 60 * 60 * 1000;
+                        }
+                        const newTodo = new ToDo(selectedName, deadline);
+                        this.toDoData.unshift(newTodo);
+                        ReminderManager.addReminders(newTodo);
+                        this.getUIContext().getPromptAction().showToast({ message: '添加成功（默认时间：23:59）' });
+                      }
+                    });
+                  },
+                  onCancel: () => {
+                    // 用户取消了日期选择，使用默认时间（明天同一时间）
+                    const defaultDeadline = Date.now() + 24 * 60 * 60 * 1000;
+                    const newTodo = new ToDo(selectedName, defaultDeadline);
+                    this.toDoData.unshift(newTodo);
+                    ReminderManager.addReminders(newTodo);
+                    this.getUIContext().getPromptAction().showToast({ message: '添加成功（默认提醒：明天）' });
+                  }
+                });
+              }
             });
           })
       }
@@ -98,26 +194,9 @@ struct ToDoList {
       })
       .backgroundColor(Color.White)
 
-      // The to-do data display list gadget is bound to the data variable toDoData.
+      // 待办列表（已完成在上，未完成在下）
       List({ initialIndex: 0, space: STYLE_CONFIG.LIST_ITEM_GUTTER }) {
-        if (this.toDoData.length !== 0) {
-          ListItem() {
-            Text($r('app.string.undo'))
-              .fontSize($r('sys.float.ohos_id_text_size_headline8'))
-          }
-        }
-        ForEach(this.toDoData, (toDoItem: ToDo) => {
-          ListItem() {
-            ToDoListItem({
-              toDoItem: toDoItem,
-              achieveData: this.achieveData,
-              toDoData: this.toDoData
-            })
-          }
-          // Set the swipeAction property of the ListItem. When you swipe left, the customized UI view is displayed.
-          .swipeAction({ end: this.itemEnd(toDoItem), edgeEffect: SwipeEdgeEffect.Spring })
-        }, (toDoItem: ToDo) => toDoItem.key)
-
+        // 已完成部分
         if (this.achieveData.length !== 0) {
           ListItem() {
             Text($r('app.string.done'))
@@ -129,7 +208,27 @@ struct ToDoList {
             ToDoListItem({
               toDoItem: toDoItem,
               achieveData: this.achieveData,
-              toDoData: this.toDoData
+              toDoData: this.toDoData,
+              currentTime: this.currentTime
+            })
+          }
+          .swipeAction({ end: this.itemEnd(toDoItem), edgeEffect: SwipeEdgeEffect.Spring })
+        }, (toDoItem: ToDo) => toDoItem.key)
+
+        // 未完成部分
+        if (this.toDoData.length !== 0) {
+          ListItem() {
+            Text($r('app.string.undo'))
+              .fontSize($r('sys.float.ohos_id_text_size_headline8'))
+          }
+        }
+        ForEach(this.toDoData, (toDoItem: ToDo) => {
+          ListItem() {
+            ToDoListItem({
+              toDoItem: toDoItem,
+              achieveData: this.achieveData,
+              toDoData: this.toDoData,
+              currentTime: this.currentTime
             })
           }
           .swipeAction({ end: this.itemEnd(toDoItem), edgeEffect: SwipeEdgeEffect.Spring })

@@ -1,0 +1,53 @@
+{
+  "HVIGOR_OHOS_PLUGIN": {
+    "MODULES": [
+      {
+        "MODULE_NAME": "923fe53966c6cd9343e11af776cd4b05be315ea4b200b02e4d5dfb0f929b73bf",
+        "API_TYPE": "stageMode",
+        "INCLUDE_IN_BUILD": true,
+        "IS_COMMAND_LINE_ENTRY_MODULE": true,
+        "MODULE_TYPE": "entry",
+        "IS_INCREMENTAL_MODULE": true
+      }
+    ],
+    "NATIVE_COMPILER": "Default",
+    "IS_FULL_BUILD": false,
+    "BUILD_MODE": "debug"
+  },
+  "HVIGOR": {
+    "IS_INCREMENTAL": true,
+    "IS_DAEMON": true,
+    "IS_PARALLEL": true,
+    "IS_HVIGORFILE_TYPE_CHECK": false,
+    "TASK_TIME": {
+      "923fe53966c6cd9343e11af776cd4b05be315ea4b200b02e4d5dfb0f929b73bf": {
+        "PreBuild": 30038900,
+        "CreateModuleInfo": 1149900,
+        "ConfigureCmake": 1573700,
+        "PreCheckSyscap": 601900,
+        "GeneratePkgContextInfo": 7313300,
+        "ProcessIntegratedHsp": 1252100,
+        "BuildNativeWithCmake": 2329100,
+        "SyscapTransform": 4288600,
+        "ProcessStartupConfig": 3243700,
+        "BuildNativeWithNinja": 2195600,
+        "BuildJS": 6425300,
+        "ProcessCompiledResources": 3606800,
+        "PackingCheck": 21459000,
+        "SignHap": 4024500,
+        "CollectDebugSymbol": 6918000,
+        "assembleHap": 858500
+      }
+    },
+    "APIS": [
+      "getProperty"
+    ],
+    "CONFIG_EXPERIMENT": {
+      "ENABLE_MODULE_SKIP": false,
+      "ENABLE_CPP_FUNCTION_LEVEL_INCREMENTAL": false
+    },
+    "CONFIG_PROPERTIES": {},
+    "TOTAL_TIME": 577257900,
+    "BUILD_ID": "202605171702470420"
+  }
+}
